@@ -15,6 +15,14 @@ import {
 } from '../utils/ticketFilas';
 import type { FilaTicket } from '../utils/ticketFilas';
 import { getApiErrorMessage } from '../utils/apiError';
+import {
+  agregarDictado,
+  crearReconocimientoDictado,
+  mensajeErrorDictado,
+  soportaDictado,
+  textoDeResultados,
+} from '../utils/dictadoNota';
+import type { ReconocimientoDictado } from '../utils/dictadoNota';
 
 interface MovimientoFormProps {
   onMovimientoCreated: (movimiento?: Movimiento) => void;
@@ -29,6 +37,10 @@ function MovimientoForm({ onMovimientoCreated, onMovimientoUpdated, movimientoTo
   const [importe, setImporte] = useState<string>('');
   const [descripcion, setDescripcion] = useState<string>('');
   const [nota, setNota] = useState<string>('');
+  const [dictando, setDictando] = useState<boolean>(false);
+  const [dictadoDisponible, setDictadoDisponible] = useState<boolean>(false);
+  const reconocimientoRef = useRef<ReconocimientoDictado | null>(null);
+  const notaBaseDictadoRef = useRef<string>('');
   const [categoriaId, setCategoriaId] = useState<string>('');
   const [fecha, setFecha] = useState<string>(getCurrentBADateInputValue());
   const [esInicioCiclo, setEsInicioCiclo] = useState<boolean>(false);
@@ -81,6 +93,20 @@ function MovimientoForm({ onMovimientoCreated, onMovimientoUpdated, movimientoTo
     fetchCategories();
   }, [movimientoToEdit, categoriesVersion]);
 
+  // El dictado es opcional: si el navegador no lo soporta, el botón no aparece.
+  useEffect(() => {
+    setDictadoDisponible(soportaDictado());
+  }, []);
+
+  // Al desmontar, cortar el micrófono si quedó escuchando.
+  useEffect(
+    () => () => {
+      reconocimientoRef.current?.abort();
+      reconocimientoRef.current = null;
+    },
+    [],
+  );
+
   // Buscar sugerencias de descripciones con debounce
   useEffect(() => {
     // Si el cambio vino de seleccionar una sugerencia, no buscar de nuevo
@@ -125,6 +151,9 @@ function MovimientoForm({ onMovimientoCreated, onMovimientoUpdated, movimientoTo
 
   const resetForm = useCallback(() => {
     categoriaTouchedRef.current = false;
+    reconocimientoRef.current?.abort();
+    reconocimientoRef.current = null;
+    setDictando(false);
     setTipo('gasto');
     setImporte('');
     setDescripcion('');
@@ -229,6 +258,53 @@ function MovimientoForm({ onMovimientoCreated, onMovimientoUpdated, movimientoTo
     setShowSuggestions(false);
     setSuggestions([]);
   }, [aplicarCategoriaSugerida]);
+
+  /**
+   * Alterna el dictado de la nota. Lo dictado se agrega al texto que ya había
+   * al empezar, así el usuario puede hablar sin perder lo escrito.
+   */
+  const alternarDictado = () => {
+    if (dictando) {
+      reconocimientoRef.current?.stop();
+      return;
+    }
+
+    const reconocimiento = crearReconocimientoDictado();
+    if (!reconocimiento) {
+      setError('Este navegador no soporta el dictado.');
+      return;
+    }
+
+    setError(null);
+    reconocimiento.lang = 'es-AR';
+    reconocimiento.continuous = true;
+    reconocimiento.interimResults = true;
+    notaBaseDictadoRef.current = nota;
+
+    reconocimiento.onresult = (evento) => {
+      const dictado = textoDeResultados(evento.results);
+      setNota(agregarDictado(notaBaseDictadoRef.current, dictado));
+    };
+    reconocimiento.onerror = (evento) => {
+      // Abortar es parte del desmontaje o de un corte deliberado, no un error.
+      if (evento.error !== 'aborted') {
+        setError(mensajeErrorDictado(evento.error));
+      }
+      setDictando(false);
+    };
+    reconocimiento.onend = () => {
+      setDictando(false);
+    };
+
+    reconocimientoRef.current = reconocimiento;
+    try {
+      reconocimiento.start();
+      setDictando(true);
+    } catch {
+      setError('No se pudo iniciar el dictado. Probá de nuevo.');
+      reconocimientoRef.current = null;
+    }
+  };
 
   const esTicket = ticket !== null;
   const sumaTicket = sumaFilas(filas);
@@ -801,17 +877,41 @@ function MovimientoForm({ onMovimientoCreated, onMovimientoUpdated, movimientoTo
         </div>
 
         <div>
-          <label htmlFor="nota-movimiento" className="mb-1 block text-xs font-medium text-slate-400">
-            Nota
-          </label>
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <label htmlFor="nota-movimiento" className="block text-xs font-medium text-slate-400">
+              Nota
+            </label>
+            {dictadoDisponible && (
+              <button
+                type="button"
+                onClick={alternarDictado}
+                aria-pressed={dictando}
+                aria-label={dictando ? 'Detener dictado' : 'Dictar nota por voz'}
+                className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-semibold transition-colors ${
+                  dictando
+                    ? 'border-red-400/50 bg-red-500/15 text-red-200 hover:bg-red-500/25'
+                    : 'border-blue-400/50 bg-blue-500/10 text-blue-200 hover:bg-blue-500/20'
+                }`}
+              >
+                <span aria-hidden="true">{dictando ? '⏹' : '🎤'}</span>
+                {dictando ? 'Detener' : 'Dictar'}
+              </button>
+            )}
+          </div>
           <textarea
             id="nota-movimiento"
             rows={2}
             value={nota}
+            readOnly={dictando}
             onChange={(e) => setNota(e.target.value)}
             placeholder="Información adicional"
             className="w-full resize-y rounded-lg border border-slate-500/80 bg-slate-700/80 px-3 py-2 text-sm text-white placeholder:text-slate-400 transition-all focus:border-transparent focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
+          {dictando && (
+            <p role="status" className="mt-1 text-xs text-slate-400">
+              Escuchando… hablá y el texto aparece en la nota.
+            </p>
+          )}
         </div>
           </>
         )}
