@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Movimiento } from '../types';
 import MovimientoForm from './MovimientoForm';
 
@@ -23,6 +23,7 @@ function MovimientoModal({
 }: MovimientoModalProps) {
   const modalRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const [formBusy, setFormBusy] = useState<boolean>(false);
 
   // Guardar el elemento enfocado antes de abrir y restaurarlo al cerrar
   useEffect(() => {
@@ -49,7 +50,7 @@ function MovimientoModal({
     if (!isOpen) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        if (!formBusy) onClose();
         return;
       }
       if (e.key !== 'Tab') return;
@@ -69,11 +70,15 @@ function MovimientoModal({
     };
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, formBusy]);
 
   useEffect(() => {
     document.body.style.overflow = isOpen ? 'hidden' : '';
     return () => { document.body.style.overflow = ''; };
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) setFormBusy(false);
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -81,7 +86,9 @@ function MovimientoModal({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-2 backdrop-blur-sm sm:p-4"
-      onClick={onClose}
+      onClick={() => {
+        if (!formBusy) onClose();
+      }}
       aria-hidden="true"
     >
       <div
@@ -94,8 +101,11 @@ function MovimientoModal({
         aria-hidden={undefined}
       >
         <button
-          onClick={onClose}
-          className="absolute top-2 right-2 z-10 rounded-lg bg-slate-700 p-1.5 leading-none text-slate-400 transition-colors hover:bg-slate-600 hover:text-white"
+          onClick={() => {
+            if (!formBusy) onClose();
+          }}
+          disabled={formBusy}
+          className="absolute top-2 right-2 z-30 rounded-lg bg-slate-700 p-1.5 leading-none text-slate-400 transition-colors hover:bg-slate-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
           aria-label="Cerrar"
         >
           ✕
@@ -107,6 +117,7 @@ function MovimientoModal({
           onMovimientoUpdated={onMovimientoUpdated}
           movimientoToEdit={movimientoToEdit}
           onCancelEdit={onClose}
+          onBusyChange={setFormBusy}
         />
       </div>
     </div>

@@ -30,15 +30,17 @@ interface MovimientoFormProps {
   movimientoToEdit?: Movimiento | null;
   onCancelEdit?: () => void;
   categoriesVersion?: number;
+  onBusyChange?: (busy: boolean) => void;
 }
 
-function MovimientoForm({ onMovimientoCreated, onMovimientoUpdated, movimientoToEdit, onCancelEdit, categoriesVersion }: MovimientoFormProps) {
+function MovimientoForm({ onMovimientoCreated, onMovimientoUpdated, movimientoToEdit, onCancelEdit, categoriesVersion, onBusyChange }: MovimientoFormProps) {
   const [tipo, setTipo] = useState<'gasto' | 'ingreso'>('gasto');
   const [importe, setImporte] = useState<string>('');
   const [descripcion, setDescripcion] = useState<string>('');
   const [nota, setNota] = useState<string>('');
   const [dictando, setDictando] = useState<boolean>(false);
   const [dictadoDisponible, setDictadoDisponible] = useState<boolean>(false);
+  const [ultimoDictadoBase, setUltimoDictadoBase] = useState<string | null>(null);
   const reconocimientoRef = useRef<ReconocimientoDictado | null>(null);
   const notaBaseDictadoRef = useRef<string>('');
   const [categoriaId, setCategoriaId] = useState<string>('');
@@ -154,6 +156,7 @@ function MovimientoForm({ onMovimientoCreated, onMovimientoUpdated, movimientoTo
     reconocimientoRef.current?.abort();
     reconocimientoRef.current = null;
     setDictando(false);
+    setUltimoDictadoBase(null);
     setTipo('gasto');
     setImporte('');
     setDescripcion('');
@@ -280,6 +283,7 @@ function MovimientoForm({ onMovimientoCreated, onMovimientoUpdated, movimientoTo
     reconocimiento.continuous = true;
     reconocimiento.interimResults = true;
     notaBaseDictadoRef.current = nota;
+    setUltimoDictadoBase(nota);
 
     reconocimiento.onresult = (evento) => {
       const dictado = textoDeResultados(evento.results);
@@ -310,6 +314,18 @@ function MovimientoForm({ onMovimientoCreated, onMovimientoUpdated, movimientoTo
   const sumaTicket = sumaFilas(filas);
   const diferenciaTicket = diferenciaConTotal(filas, ticket?.total ?? null);
   const descuadre = hayDescuadre(filas, ticket?.total ?? null);
+  const ocupado = leyendoTicket || loading;
+
+  useEffect(() => {
+    onBusyChange?.(ocupado);
+  }, [ocupado, onBusyChange]);
+
+  useEffect(
+    () => () => {
+      onBusyChange?.(false);
+    },
+    [onBusyChange],
+  );
 
   const guardarTicket = async () => {
     if (filas.length === 0) {
@@ -459,7 +475,26 @@ function MovimientoForm({ onMovimientoCreated, onMovimientoUpdated, movimientoTo
   };
 
   return (
-    <div className={`bg-slate-800/70 rounded-2xl border border-slate-600/70 border-l-4 ${isIngreso ? 'border-l-green-500' : 'border-l-red-500'} p-4`}>
+    <div className={`relative bg-slate-800/70 rounded-2xl border border-slate-600/70 border-l-4 ${isIngreso ? 'border-l-green-500' : 'border-l-red-500'} p-4`}>
+      {ocupado && (
+        <div
+          className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 rounded-2xl bg-slate-950/55 px-6 text-center backdrop-blur-[1px]"
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+        >
+          <div className="h-10 w-10 animate-spin rounded-full border-2 border-blue-300/30 border-t-blue-300" aria-hidden="true" />
+          <p className="text-sm font-semibold text-white">
+            {leyendoTicket ? 'Leyendo ticket…' : 'Guardando movimiento…'}
+          </p>
+          <p className="max-w-xs text-xs text-slate-300">
+            {leyendoTicket
+              ? 'Estamos extrayendo los datos de la foto. Esperá un momento, la pantalla queda bloqueada para evitar errores.'
+              : 'Estamos guardando los datos. Esperá un momento.'}
+          </p>
+        </div>
+      )}
+      <div className={ocupado ? 'pointer-events-none select-none' : undefined} aria-hidden={ocupado ? true : undefined}>
       {movimientoToEdit && (
         <h2 className="mb-3 text-base font-semibold text-white">
           ✏️ Editando {isIngreso ? 'ingreso' : 'gasto'}
@@ -881,29 +916,48 @@ function MovimientoForm({ onMovimientoCreated, onMovimientoUpdated, movimientoTo
             <label htmlFor="nota-movimiento" className="block text-xs font-medium text-slate-400">
               Nota
             </label>
-            {dictadoDisponible && (
-              <button
-                type="button"
-                onClick={alternarDictado}
-                aria-pressed={dictando}
-                aria-label={dictando ? 'Detener dictado' : 'Dictar nota por voz'}
-                className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-semibold transition-colors ${
-                  dictando
-                    ? 'border-red-400/50 bg-red-500/15 text-red-200 hover:bg-red-500/25'
-                    : 'border-blue-400/50 bg-blue-500/10 text-blue-200 hover:bg-blue-500/20'
-                }`}
-              >
-                <span aria-hidden="true">{dictando ? '⏹' : '🎤'}</span>
-                {dictando ? 'Detener' : 'Dictar'}
-              </button>
-            )}
+            <div className="flex items-center gap-2">
+              {ultimoDictadoBase !== null && !dictando && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNota(ultimoDictadoBase);
+                    setUltimoDictadoBase(null);
+                  }}
+                  aria-label="Borrar transcripción dictada"
+                  className="flex items-center gap-1 rounded-lg border border-slate-500/60 bg-slate-700/60 px-2 py-1 text-xs font-semibold text-slate-200 transition-colors hover:bg-slate-700"
+                >
+                  <span aria-hidden="true">🗑</span>
+                  Borrar dictado
+                </button>
+              )}
+              {dictadoDisponible && (
+                <button
+                  type="button"
+                  onClick={alternarDictado}
+                  aria-pressed={dictando}
+                  aria-label={dictando ? 'Detener dictado' : 'Dictar nota por voz'}
+                  className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-semibold transition-colors ${
+                    dictando
+                      ? 'border-red-400/50 bg-red-500/15 text-red-200 hover:bg-red-500/25'
+                      : 'border-blue-400/50 bg-blue-500/10 text-blue-200 hover:bg-blue-500/20'
+                  }`}
+                >
+                  <span aria-hidden="true">{dictando ? '⏹' : '🎤'}</span>
+                  {dictando ? 'Detener' : 'Dictar'}
+                </button>
+              )}
+            </div>
           </div>
           <textarea
             id="nota-movimiento"
             rows={2}
             value={nota}
             readOnly={dictando}
-            onChange={(e) => setNota(e.target.value)}
+            onChange={(e) => {
+              setNota(e.target.value);
+              setUltimoDictadoBase(null);
+            }}
             placeholder="Información adicional"
             className="w-full resize-y rounded-lg border border-slate-500/80 bg-slate-700/80 px-3 py-2 text-sm text-white placeholder:text-slate-400 transition-all focus:border-transparent focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
@@ -1001,6 +1055,7 @@ function MovimientoForm({ onMovimientoCreated, onMovimientoUpdated, movimientoTo
           )}
         </div>
       </form>
+      </div>
     </div>
   );
 }

@@ -205,6 +205,9 @@ function MovimientoList({ onEdit, refreshKey = 0 }: MovimientoListProps) {
               {esIngreso ? '+' : '-'}{formatARS(mov.importe)}
             </span>
           </div>
+          {mov.comercio && (
+            <p className="text-xs text-slate-400 mt-0.5">?? {mov.comercio}</p>
+          )}
           <div className="flex items-center justify-between mt-1">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-xs text-slate-400">{new Date(mov.fecha).toLocaleDateString()}</span>
@@ -478,6 +481,9 @@ function MovimientoList({ onEdit, refreshKey = 0 }: MovimientoListProps) {
                                   </span>
                                 )}
                               </div>
+                              {mov.comercio && (
+                                <p className="text-xs text-slate-400 mt-0.5 font-normal">?? {mov.comercio}</p>
+                              )}
                               {mov.nota && (
                                 <p className="text-xs text-slate-500 mt-0.5 font-normal">{mov.nota}</p>
                               )}
